@@ -39,7 +39,7 @@ function parseSchedule(month, input) {
   input.split(/\r?\n/).forEach((raw, index) => {
     const line = raw.trim();
     if (!line) return;
-    const match = /^(\d{1,2})\s*일\s*(?:\(([일월화수목금토])(?:요일)?\)\s*)?(.+)$/.exec(line);
+    const match = /^(\d{1,2})(?=\s|일|\()(?:\s*일)?\s*(?:\(([일월화수목금토])(?:요일)?\)\s*)?(.+)$/.exec(line);
     if (!match) { errors.push(`${index + 1}행: 날짜 뒤에 일정 내용을 입력해줘.`); return; }
     const [, day, weekday, title] = match;
     const date = new Date(`${month}-01T00:00:00Z`);
