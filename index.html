@@ -24,21 +24,9 @@ li{padding:5px 0} summary{cursor:pointer}
 <textarea id="lines" placeholder="17일(목) 충북진천, 국가대표(허그컴퍼니), 구태용 위원"></textarea>
 <button id="preview">일정 확인</button>
 <p id="status" role="status"></p>
-<ul id="events"></ul>
-<button id="calendar" disabled>아이폰 캘린더에 등록</button>
+<ul id="events"></ul><p id="warnings" role="status" style="white-space:pre-line"></p>
 <button id="download" disabled>ICS 파일 저장</button>
-<details>
-<summary>아이폰 단축어 최초 설정</summary>
-<p>단축어 앱에서 <b>HB 일정 등록</b>이라는 단축어를 만들고 아래 순서대로 동작을 넣어줘.</p>
-<ol>
-<li>입력에서 사전 가져오기 → 단축어 입력</li>
-<li>사전 값 가져오기 → 키 <code>events</code></li>
-<li>각 항목 반복 → 위 사전 값</li>
-<li>반복 안에서 사전 값 가져오기로 반복 항목의 <code>title</code>, <code>date</code>, <code>location</code>, <code>notes</code>를 각각 가져오기</li>
-<li><code>date</code>에서 날짜 가져오기 → 새 이벤트 추가에서 제목, 시작 날짜와 종료 날짜, 위치, 메모 연결. 하루 종일 켜기. 확인 없이 일괄 등록하려면 작성 시트 표시 끄기.</li>
-</ol>
-<p>처음 실행할 때 캘린더 접근을 허용해줘. 다른 캘린더로 등록하려면 단축어의 새 이벤트 추가에서 캘린더를 지정하면 돼.</p>
-</details>
+<p>저장한 ICS 파일을 아이폰에서 열고 캘린더에 추가해줘.</p>
 <script>
 const weekdays = '일월화수목금토';
 const pad = n => String(n).padStart(2, '0');
@@ -47,31 +35,31 @@ const isoDate = date => date.toISOString().slice(0, 10);
 function parseSchedule(month, input) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw Error('심사 연·월을 선택해줘.');
   const [year, monthNumber] = month.split('-').map(Number);
-  const events = [], errors = [], seen = new Set();
+  const events = [], errors = [], warnings = [], seen = new Set();
   input.split(/\r?\n/).forEach((raw, index) => {
     const line = raw.trim();
     if (!line) return;
-    const match = /^(\d{1,2})\s*일\s*(?:\(([일월화수목금토])(?:요일)?\))?\s*([^,，]+)[,，]\s*([^,，]+)[,，]\s*(.+)$/.exec(line);
-    if (!match) { errors.push(`${index + 1}행: 날짜, 지역, 업체, 위원 형식을 확인해줘.`); return; }
-    const [, day, weekday, location, company, member] = match;
+    const match = /^(\d{1,2})\s*일\s*(?:\(([일월화수목금토])(?:요일)?\)\s*)?(.+)$/.exec(line);
+    if (!match) { errors.push(`${index + 1}행: 날짜 뒤에 일정 내용을 입력해줘.`); return; }
+    const [, day, weekday, title] = match;
     const date = new Date(`${month}-01T00:00:00Z`);
     date.setUTCDate(Number(day));
     if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== monthNumber) {
       errors.push(`${index + 1}행: 해당 월에 없는 날짜야.`); return;
     }
     if (weekday && weekdays[date.getUTCDay()] !== weekday) {
-      errors.push(`${index + 1}행: ${day}일은 ${weekdays[date.getUTCDay()]}요일이야. 연·월과 요일을 확인해줘.`); return;
+      warnings.push(`${index + 1}행: ${day}일은 ${weekdays[date.getUTCDay()]}요일이야. 연·월과 요일을 확인해줘.`);
     }
-    const event = {date:isoDate(date), title:`HB 심사 · ${company.trim()}`, location:location.trim(), notes:member.trim()};
-    if (!event.location || !company.trim() || !event.notes) {
-      errors.push(`${index + 1}행: 지역, 업체, 위원을 채워줘.`); return;
+    if (!title.trim() || /^\([일월화수목금토](?:요일)?\)$/.test(title.trim())) {
+      errors.push(`${index + 1}행: 날짜 뒤에 일정 내용을 입력해줘.`); return;
     }
+    const event = {date:isoDate(date), title:title.trimStart()};
     const key = JSON.stringify(event);
     if (!seen.has(key)) { seen.add(key); events.push(event); }
   });
   if (errors.length) throw Error(errors.join('\n'));
   if (!events.length) throw Error('일정을 한 줄 이상 입력해줘.');
-  return events.sort((a,b) => a.date.localeCompare(b.date));
+  return {events:events.sort((a,b) => a.date.localeCompare(b.date)), warnings};
 }
 
 function calendarFile(events) {
@@ -85,7 +73,7 @@ function calendarFile(events) {
     lines.push('BEGIN:VEVENT', 'UID:' + encodeURIComponent(JSON.stringify(event)) + '@hb-schedule',
       'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + compact(event.date),
       'DTEND;VALUE=DATE:' + compact(isoDate(next)), 'SUMMARY:' + escape(event.title),
-      'LOCATION:' + escape(event.location), 'DESCRIPTION:' + escape(event.notes), 'END:VEVENT');
+      'END:VEVENT');
   }
   lines.push('END:VCALENDAR');
   const encoder = new TextEncoder();
@@ -109,26 +97,28 @@ function reset() {
   events = [];
   $('events').replaceChildren();
   $('status').textContent = '';
-  $('calendar').disabled = $('download').disabled = true;
+  $('warnings').textContent = '';
+  $('download').disabled = true;
 }
 $('month').addEventListener('input', reset);
 $('lines').addEventListener('input', reset);
 $('preview').onclick = () => {
   reset();
-  try { events = parseSchedule($('month').value, $('lines').value); }
+  try {
+    const result = parseSchedule($('month').value, $('lines').value);
+    events = result.events;
+    $('warnings').textContent = result.warnings.join('\n');
+  }
   catch (error) { $('status').textContent = error.message; $('status').style.whiteSpace='pre-line'; return; }
   $('status').textContent = `${events.length}건 · 모두 종일 일정`;
   for (const event of events) {
     const li = document.createElement('li');
-    li.textContent = `${event.date} · ${event.title} · ${event.location} · ${event.notes}`;
+    li.textContent = `${event.date} · ${event.title}`;
     $('events').append(li);
   }
-  $('calendar').disabled = $('download').disabled = false;
+  $('download').disabled = false;
 };
-$('calendar').onclick = () => {
-  const input = encodeURIComponent(JSON.stringify({events}));
-  location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('HB 일정 등록') + '&input=text&text=' + input;
-};
+
 $('download').onclick = () => {
   const url = URL.createObjectURL(new Blob([calendarFile(events)], {type:'text/calendar;charset=utf-8'}));
   const link = document.createElement('a');
