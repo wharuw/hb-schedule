@@ -14,8 +14,8 @@ textarea{width:100%;box-sizing:border-box;min-height:190px}
 button{cursor:pointer;background:#1559c5;color:white;border:0}
 button:disabled{opacity:.5;cursor:default}
 li{padding:5px 0} summary{cursor:pointer}
-#warnings{color:#b42318}
-@media(prefers-color-scheme:dark){#warnings{color:#ff8585}}
+#warnings,#status.error{color:#b42318}
+@media(prefers-color-scheme:dark){#warnings,#status.error{color:#ff8585}}
 </style>
 </head>
 <body>
@@ -37,7 +37,7 @@ const isoDate = date => date.toISOString().slice(0, 10);
 function parseSchedule(month, input) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw Error('심사 연·월을 선택해줘.');
   const [year, monthNumber] = month.split('-').map(Number);
-  const events = [], errors = [], warnings = [], seen = new Set();
+  const events = [], errors = [], warnings = [], seen = new Map(), firstByDate = new Map();
   input.split(/\r?\n/).forEach((raw, index) => {
     const line = raw.trim();
     if (!line) return;
@@ -56,8 +56,19 @@ function parseSchedule(month, input) {
       errors.push(`${index + 1}행: 날짜 뒤에 일정 내용을 입력해줘.`); return;
     }
     const event = {date:isoDate(date), title:title.trimStart()};
-    const key = JSON.stringify(event);
-    if (!seen.has(key)) { seen.add(key); events.push(event); }
+    const key = JSON.stringify([event.date, event.title.replace(/\s+/g, ' ').trim()]);
+    const lineNumber = index + 1;
+    if (seen.has(key)) {
+      warnings.push(`${lineNumber}행: ${seen.get(key)}행과 같은 일정이라 한 번만 저장돼.`);
+      return;
+    }
+    if (firstByDate.has(event.date)) {
+      warnings.push(`${lineNumber}행: ${firstByDate.get(event.date)}행과 날짜가 같아. 두 일정 모두 저장돼.`);
+    } else {
+      firstByDate.set(event.date, lineNumber);
+    }
+    seen.set(key, lineNumber);
+    events.push(event);
   });
   if (errors.length) throw Error(errors.join('\n'));
   if (!events.length) throw Error('일정을 한 줄 이상 입력해줘.');
@@ -99,6 +110,7 @@ function reset() {
   events = [];
   $('events').replaceChildren();
   $('status').textContent = '';
+  $('status').classList.remove('error');
   $('warnings').textContent = '';
   $('download').disabled = true;
 }
@@ -111,7 +123,12 @@ $('preview').onclick = () => {
     events = result.events;
     $('warnings').textContent = result.warnings.join('\n');
   }
-  catch (error) { $('status').textContent = error.message; $('status').style.whiteSpace='pre-line'; return; }
+  catch (error) {
+    $('status').classList.add('error');
+    $('status').textContent = error.message;
+    $('status').style.whiteSpace = 'pre-line';
+    return;
+  }
   $('status').textContent = `${events.length}건 · 모두 종일 일정`;
   for (const event of events) {
     const li = document.createElement('li');
